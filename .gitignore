@@ -1,0 +1,8 @@
+.env
+gmail_credentials.json
+gmail_token.json
+outlook_token.json
+parcels.db
+*.log
+__pycache__/
+*.pyc
