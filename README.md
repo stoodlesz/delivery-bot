@@ -26,4 +26,4 @@ a dated Gmail/Outlook label.
 Secrets and state (`.env`, `*_token.json`, `gmail_credentials.json`, `parcels.db`, logs) are git-ignored and must be created on each machine.
 
 ## Config to check
-- `parse.py`: `DOMESTIC_COUNTRIES` (currently Germany), `RETAILER_ALIASES` (ZAVA via shop-apotheke, Lucy & Yak).
+- `parse.py`: `DOMESTIC_COUNTRIES` (currently Germany), `RETAILER_ALIASES`.
