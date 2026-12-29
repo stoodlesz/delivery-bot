@@ -6,6 +6,7 @@ never overwrites a stored value with None.
 """
 import html
 import re
+import urllib.parse
 from email.utils import parseaddr
 
 from config import HOME_COUNTRIES, RETAILER_ALIASES
@@ -95,6 +96,37 @@ PICKUP_CODE_RE = re.compile(
     re.I,
 )
 URL_RE = re.compile(r"https?://[^\s\"'<>)]+")
+
+
+# Tracking page for each courier, used when an email didn't include a link.
+# {} is replaced by the tracking number.
+DEFAULT_TRACK_LINKS = {
+    "DHL": "https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode={}",
+    "Evri": "https://www.evri.com/track/parcel/{}/details",
+}
+
+
+def default_track_link(carrier, tracking):
+    """Tracking page for a parcel when no link was found in its emails. None if the courier isn't known."""
+    template = DEFAULT_TRACK_LINKS.get(carrier)
+    if not template or not tracking:
+        return None
+    return template.format(tracking)
+
+
+def clean_url(url):
+    """Shorten a link from an email. Email trackers wrap the real address in a redirect
+    (the part between /L0/ and /1/), and utm_* parameters only add noise. Returns the plain address."""
+    if not url:
+        return None
+    m = re.search(r"/L0/(.+?)/1/", url)
+    if m:
+        url = urllib.parse.unquote(m.group(1))
+    parts = urllib.parse.urlsplit(url)
+    query = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+             if not k.startswith("utm_")]
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path,
+                                    urllib.parse.urlencode(query), ""))
 
 
 def status_from_text(text):
@@ -231,9 +263,9 @@ def extract(sender, subject, body_text, body_html=None):
         code = m.group(1) or m.group(2)
 
     urls = URL_RE.findall(blob)
-    qr_url = next((u for u in urls if "qr" in u.lower()), None)
-    pickup_url = next((u for u in urls if re.search(r"pick ?up|collect|locker|hold", u, re.I)), None)
-    track_url = next((u for u in urls if re.search(r"track", u, re.I)), None)
+    qr_url = clean_url(next((u for u in urls if "qr" in u.lower()), None))
+    pickup_url = clean_url(next((u for u in urls if re.search(r"pick ?up|collect|locker|hold", u, re.I)), None))
+    track_url = clean_url(next((u for u in urls if re.search(r"track", u, re.I)), None))
 
     # Pickup locations are usually phrased as "collect from ..." or "held at ...".
     location = None

@@ -96,9 +96,7 @@ def fmt(p, show_id=False):
         lines.append(f"Tracking: {p['tracking']}")
     if p["pickup_code"]:
         lines.append(f"Pickup code: {p['pickup_code']}")
-    for label, key in (("Pickup link", "pickup_url"), ("QR", "qr_url"), ("Track", "track_url")):
-        if p[key]:
-            lines.append(f"{label}: {p[key]}")
+    # Links are not printed here; the buttons under the card open them.
     return "\n".join(lines)
 
 
@@ -125,9 +123,11 @@ def parcel_keyboard(p):
     if p["status"] != "delivered":
         rows[1].append({"text": "📬 Delivered", "callback_data": f"deliv:{p['id']}"})
     links = []
-    for label, key in (("🔗 Pickup", "pickup_url"), ("📱 QR", "qr_url"), ("🚚 Track", "track_url")):
-        if p[key]:
-            links.append({"text": label, "url": p[key]})
+    # Track falls back to the courier's own tracking page when the emails had no link.
+    track = p["track_url"] or parse.default_track_link(p["carrier"], p["tracking"])
+    for label, url in (("🔗 Pickup", p["pickup_url"]), ("📱 QR", p["qr_url"]), ("🚚 Track", track)):
+        if url:
+            links.append({"text": label, "url": url})
     if links:
         rows.append(links)
     return rows
@@ -179,6 +179,7 @@ def handle_command(text):
                 "/ids – open parcels with their numbers\n"
                 "/show <number> – one parcel with its updates (number, tracking or order no.)\n"
                 "/show – list open parcels with their numbers\n"
+                "/track <number> <tracking no.> [link] – set a parcel's tracking number and/or link\n"
                 "/merge <keep> <other> – join two parcels that are the same purchase\n"
                 "/done – pick a parcel to mark collected (buttons)\n"
                 "/done <id> – mark one parcel collected")
@@ -197,6 +198,34 @@ def handle_command(text):
             return "No open parcels."
         lines = [f"#{r['id']}  {title(r)}  ({pretty_date(r['ordered_at']) or 'date unknown'})" for r in rows]
         return "\n".join(lines)
+    if cmd == "/track":
+        # /track <number> [tracking number] [link]: a link starts with http, anything else is a tracking number.
+        if len(parts) < 3 or not parts[1].isdigit():
+            return ("Usage: /track <number> <tracking number> [link]\n"
+                    "Example: /track 4 AB123456789GB https://example.com/track/AB123456789GB")
+        p = store.get_parcel(conn, int(parts[1]))
+        if not p:
+            return "No parcel with that number."
+        new_tracking, new_link = None, None
+        for token in parts[2:]:
+            if token.startswith(("http://", "https://")):
+                new_link = token
+            else:
+                new_tracking = token.upper()
+        if new_tracking:
+            clash = conn.execute("SELECT id FROM parcels WHERE tracking = ? AND id != ?",
+                                 (new_tracking, p["id"])).fetchone()
+            if clash:
+                return (f"Tracking number {new_tracking} already belongs to parcel #{clash['id']}. "
+                        f"If they're the same parcel, use /merge {clash['id']} {p['id']}.")
+        if not (new_tracking or new_link):
+            return "Nothing to update: give a tracking number, a link, or both."
+        store.save(conn, p["key"], {"tracking": new_tracking, "track_url": new_link}, row=p)
+        if new_tracking and p["tracking"] and p["tracking"] != new_tracking:
+            store.add_alias(conn, p["id"], p["tracking"])  # keep the old number as an alias
+        updated = store.get_parcel(conn, p["id"])
+        send_parcel(updated)
+        return None
     if cmd == "/merge":
         ids = parts[1:3]
         if len(ids) != 2 or not all(i.isdigit() for i in ids) or ids[0] == ids[1]:
