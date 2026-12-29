@@ -9,11 +9,12 @@ Scope is Mail.ReadWrite (read mail, and move/categorise on collection).
 """
 import json
 import os
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import msal
 import requests
+
+from parse import START_DATE
 
 BASE = Path(__file__).parent
 TOKEN_CACHE = BASE / "outlook_token.json"
@@ -21,7 +22,6 @@ SCOPES = ["Mail.ReadWrite"]
 GRAPH = "https://graph.microsoft.com/v1.0"
 # "consumers" = personal Microsoft accounts (Hotmail/Outlook.com).
 AUTHORITY = "https://login.microsoftonline.com/consumers"
-LOOKBACK_DAYS = 30
 
 
 def _env_client_id():
@@ -56,6 +56,11 @@ def _token():
     return result["access_token"]
 
 
+def store_seen(conn, msg_id):
+    return conn is not None and conn.execute(
+        "SELECT 1 FROM seen_messages WHERE msg_id = ?", (msg_id,)).fetchone() is not None
+
+
 class OutlookSource:
     def __init__(self):
         self.token = _token()
@@ -66,8 +71,34 @@ class OutlookSource:
         r.raise_for_status()
         return r.json()
 
+    def _to_dict(self, m):
+        headers = {h["name"].lower(): h["value"] for h in m.get("internetMessageHeaders", [])}
+        # Mailing-list posts are never parcels; skip them.
+        if "list-id" in headers or "list-unsubscribe" in headers:
+            return {"msg_id": f"outlook:{m['id']}", "gmail_id": None, "sender": "", "subject": "",
+                    "date": "", "text": "", "html": None, "skip": True}
+        addr = m.get("from", {}).get("emailAddress", {})
+        sender = f"{addr.get('name', '')} <{addr.get('address', '')}>"
+        body = m.get("body", {})
+        is_html = body.get("contentType", "").lower() == "html"
+        return {
+            "msg_id": f"outlook:{m['id']}",
+            # Stored in the same column as Gmail ids; the "outlook:" prefix routes archiving.
+            "gmail_id": f"outlook:{m['id']}",
+            "sender": sender,
+            "subject": m.get("subject", ""),
+            "date": m.get("receivedDateTime", ""),
+            "text": None if is_html else body.get("content"),
+            "html": body.get("content") if is_html else None,
+        }
+
+    def get_message(self, message_id):
+        """One message, in the same shape fetch_new yields."""
+        params = {"$select": "id,subject,from,receivedDateTime,body,internetMessageHeaders"}
+        return self._to_dict(self._get(f"{GRAPH}/me/messages/{message_id}", params))
+
     def fetch_new(self, conn):
-        since = (datetime.now(timezone.utc) - timedelta(days=LOOKBACK_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        since = f"{START_DATE}T00:00:00Z"
         params = {
             "$top": 50,
             "$orderby": "receivedDateTime desc",
@@ -75,26 +106,9 @@ class OutlookSource:
             "$select": "id,subject,from,receivedDateTime,body,internetMessageHeaders",
         }
         for m in self._get(f"{GRAPH}/me/messages", params).get("value", []):
-            headers = {h["name"].lower(): h["value"] for h in m.get("internetMessageHeaders", [])}
-            # Mailing-list posts are never parcels; skip them.
-            if "list-id" in headers or "list-unsubscribe" in headers:
-                yield {"msg_id": f"outlook:{m['id']}", "gmail_id": None, "sender": "", "subject": "",
-                       "date": "", "text": "", "html": None}
+            if store_seen(conn, f"outlook:{m['id']}"):
                 continue
-            addr = m.get("from", {}).get("emailAddress", {})
-            sender = f"{addr.get('name', '')} <{addr.get('address', '')}>"
-            body = m.get("body", {})
-            is_html = body.get("contentType", "").lower() == "html"
-            yield {
-                "msg_id": f"outlook:{m['id']}",
-                # Stored in the same column as Gmail ids; the "outlook:" prefix routes archiving.
-                "gmail_id": f"outlook:{m['id']}",
-                "sender": sender,
-                "subject": m.get("subject", ""),
-                "date": m.get("receivedDateTime", ""),
-                "text": None if is_html else body.get("content"),
-                "html": body.get("content") if is_html else None,
-            }
+            yield self._to_dict(m)
 
     def archive(self, message_ids, category):
         """Tag each message with a category and move it to Archive."""
