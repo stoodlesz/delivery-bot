@@ -37,7 +37,7 @@ KEYWORDS = ('deliver OR delivery OR parcel OR package OR collect OR pickup OR tr
 SENDER_TERMS = " OR ".join(f"from:{d}" for d in CARRIER_DOMAINS)
 FORWARD_TERMS = ('subject:(fw OR fwd) (evri OR dhl OR dpd OR gls OR hermes OR fedex OR ups OR usps '
                  'OR "royal mail" OR postnl OR cainiao)')
-# Everything you've filed under your Gmail "Delivery" label is always considered, keyword or not.
+# Mail filed under the Gmail "Delivery" label is always considered, with or without keywords.
 QUERY = f"after:{START_DATE.replace('-', '/')} (({KEYWORDS}) OR ({SENDER_TERMS}) OR ({FORWARD_TERMS}) OR label:delivery)"
 
 
