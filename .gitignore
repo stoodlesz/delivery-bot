@@ -7,3 +7,5 @@ parcels.db
 __pycache__/
 *.pyc
 parcels.db*
+data/
+retailers.json

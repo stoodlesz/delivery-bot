@@ -8,6 +8,8 @@ import html
 import re
 from email.utils import parseaddr
 
+from config import HOME_COUNTRIES, RETAILER_ALIASES
+
 # Only mail from this date on is considered. Older mail is not relevant.
 START_DATE = "2026-12-18"
 
@@ -111,8 +113,8 @@ def html_to_text(raw):
     return re.sub(r"[ \t]+", " ", html.unescape(text))
 
 
-# Countries you don't count as "international". Parcels from these are domestic.
-DOMESTIC_COUNTRIES = {"DE"}
+# Parcels from these countries are domestic. Configured with HOME_COUNTRIES in .env.
+DOMESTIC_COUNTRIES = HOME_COUNTRIES
 
 TLD_COUNTRY = {
     "de": "DE", "fr": "FR", "it": "IT", "es": "ES", "nl": "NL", "be": "BE", "at": "AT",
@@ -163,12 +165,7 @@ def carrier_from_body(blob):
     return None
 
 
-# Shops whose parcels are fulfilled by someone else. Key = the sender's domain fragment.
-# Example: ZAVA orders are shipped by shop-apotheke.
-RETAILER_ALIASES = {
-    "shop-apotheke": "ZAVA (via shop-apotheke)",
-    "lucy and yak": "Lucy & Yak",
-}
+# Shops whose parcels are fulfilled by someone else are listed in retailers.json (see config.py).
 
 
 def retailer_from_sender(sender, subject=""):

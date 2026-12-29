@@ -13,16 +13,15 @@ import urllib.parse
 import urllib.request
 from datetime import date, datetime
 from email.utils import parsedate_to_datetime
-from pathlib import Path
 
 import parse
 import store
 import dhl_tracking
 import tracking
+from config import DATA_DIR
 
-BASE_DIR = Path(__file__).parent
 REMIND_EVERY = 6 * 3600  # re-remind about a waiting parcel every 6 hours
-MAIL_EVERY = 15 * 60     # check mail every 15 minutes
+MAIL_EVERY = 2 * 3600       # check mail every 2 hours
 TRACK_EVERY = 6 * 3600   # check courier tracking every 6 hours
 TRACKING_PREFIXES = ("track17:", "dhl:")  # timeline entries that came from tracking, not email
 GMAIL = None             # set in main() if Gmail is connected
@@ -40,17 +39,6 @@ STATUS_LABEL = {
 }
 
 
-def load_env():
-    env_file = BASE_DIR / ".env"
-    if env_file.exists():
-        for line in env_file.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip())
-
-
-load_env()
 TOKEN = os.environ["TELEGRAM_TOKEN"]
 ALLOWED = int(os.environ["ALLOWED_CHAT_ID"])
 API = f"https://api.telegram.org/bot{TOKEN}"
@@ -146,7 +134,8 @@ def parcel_keyboard(p):
 
 
 def send_parcel(p, chat_id=ALLOWED):
-    send(fmt(p), chat_id=chat_id, keyboard=parcel_keyboard(p))
+    # Cards always show the parcel number, so it can be typed into /show, /merge and /done.
+    send(fmt(p, show_id=True), chat_id=chat_id, keyboard=parcel_keyboard(p))
 
 
 def collect(conn, p):
@@ -188,7 +177,8 @@ def handle_command(text):
                 "/list – open parcels, with buttons (checks mail and tracking first)\n"
                 "/all – include collected parcels (checks first)\n"
                 "/ids – open parcels with their numbers\n"
-                "/show <id> – details of one parcel, with its updates\n"
+                "/show <number> – one parcel with its updates (number, tracking or order no.)\n"
+                "/show – list open parcels with their numbers\n"
                 "/merge <keep> <other> – join two parcels that are the same purchase\n"
                 "/done – pick a parcel to mark collected (buttons)\n"
                 "/done <id> – mark one parcel collected")
@@ -216,12 +206,22 @@ def handle_command(text):
             return "One of those parcel numbers doesn't exist."
         store.merge_parcels(conn, keep["id"], other["id"])
         return f"Merged #{other['id']} into #{keep['id']}. Use /show {keep['id']} to see it."
-    if cmd == "/show" and arg and arg.isdigit():
-        p = store.get_parcel(conn, int(arg))
-        if not p:
-            return "No parcel with that number."
+    if cmd == "/show":
+        if not arg:
+            rows = store.list_parcels(conn)
+            if not rows:
+                return "No open parcels. Use /show <number> for a parcel you've marked collected."
+            lines = [f"#{r['id']}  {title(r)}" for r in rows]
+            return "Usage: /show <number>\nOpen parcels:\n" + "\n".join(lines)
+        # Accept the parcel number, or a tracking or order number.
+        p = store.get_parcel(conn, int(arg)) if arg.isdigit() else None
+        if p is None:
+            p = conn.execute("SELECT * FROM parcels WHERE tracking = ? OR order_no = ? OR aliases LIKE ? "
+                             "ORDER BY done, id LIMIT 1", (arg, arg, f"%,{arg},%")).fetchone()
+        if p is None:
+            return f"No parcel found for {arg}."
         send_parcel(p)
-        return timeline(conn, p)
+        return timeline(conn, p) or "No updates recorded yet."
     if cmd == "/done":
         if arg and arg.isdigit():
             p = store.get_parcel(conn, int(arg))

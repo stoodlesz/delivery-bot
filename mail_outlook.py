@@ -9,15 +9,14 @@ Scope is Mail.ReadWrite (read mail, and move/categorise on collection).
 """
 import json
 import os
-from pathlib import Path
 
 import msal
 import requests
 
+from config import DATA_DIR
 from parse import START_DATE
 
-BASE = Path(__file__).parent
-TOKEN_CACHE = BASE / "outlook_token.json"
+TOKEN_CACHE = DATA_DIR / "outlook_token.json"
 SCOPES = ["Mail.ReadWrite"]
 GRAPH = "https://graph.microsoft.com/v1.0"
 # "consumers" = personal Microsoft accounts (Hotmail/Outlook.com).
@@ -25,7 +24,7 @@ AUTHORITY = "https://login.microsoftonline.com/consumers"
 
 
 def _env_client_id():
-    env_file = BASE / ".env"
+    env_file = DATA_DIR / ".env"
     if env_file.exists():
         for line in env_file.read_text().splitlines():
             if line.startswith("OUTLOOK_CLIENT_ID="):

@@ -3,11 +3,11 @@ import re
 import sqlite3
 import time
 from datetime import date, timedelta
-from pathlib import Path
 
 import parse
+from config import DATA_DIR
 
-DB_PATH = Path(__file__).parent / "parcels.db"
+DB_PATH = DATA_DIR / "parcels.db"
 
 # Later statuses win. An old email arriving late (say, an order confirmation after
 # the shipping notice) never moves a parcel backwards.

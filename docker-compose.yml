@@ -1,0 +1,11 @@
+# Start with: docker compose up -d --build
+# Logs with:  docker compose logs -f
+# Everything the bot keeps (database, mail tokens, .env) lives in ./data on the host.
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - ./data:/data

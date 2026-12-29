@@ -15,7 +15,6 @@ import base64
 import email
 import os
 from email import policy
-from pathlib import Path
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -23,10 +22,11 @@ from googleapiclient.discovery import build
 
 from parse import CARRIER_DOMAINS, START_DATE
 
-BASE = Path(__file__).parent
+from config import DATA_DIR
+
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
-TOKEN_FILE = BASE / "gmail_token.json"
-CREDS_FILE = BASE / "gmail_credentials.json"
+TOKEN_FILE = DATA_DIR / "gmail_token.json"
+CREDS_FILE = DATA_DIR / "gmail_credentials.json"
 
 # Mail that matches any of these is considered: delivery wording, mail from a courier's
 # address (even with no keyword), or a forwarded mail (from Outlook) that names a courier.
