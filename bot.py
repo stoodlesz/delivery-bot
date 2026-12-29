@@ -140,7 +140,9 @@ def parcel_keyboard(p):
 
 def send_parcel(p, chat_id=ALLOWED):
     # Cards always show the parcel number, so it can be typed into /show, /merge and /done.
-    send(fmt(p, show_id=True), chat_id=chat_id, keyboard=parcel_keyboard(p))
+    # Parcels waiting at a pickup point get a banner, so they stand out in /list.
+    banner = "🚨🚨 READY TO COLLECT 🚨🚨\n" if p["status"] == "ready_for_pickup" and not p["done"] else ""
+    send(banner + fmt(p, show_id=True), chat_id=chat_id, keyboard=parcel_keyboard(p))
 
 
 def collect(conn, p):
