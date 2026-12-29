@@ -17,13 +17,14 @@ from email.utils import parsedate_to_datetime
 import parse
 import store
 import dhl_tracking
+import hermes_tracking
 import tracking
 from config import DATA_DIR
 
 REMIND_EVERY = 6 * 3600  # re-remind about a waiting parcel every 6 hours
 MAIL_EVERY = 2 * 3600       # check mail every 2 hours
 TRACK_EVERY = 6 * 3600   # check courier tracking every 6 hours
-TRACKING_PREFIXES = ("track17:", "dhl:")  # timeline entries that came from tracking, not email
+TRACKING_PREFIXES = ("track17:", "dhl:", "hermes:")  # timeline entries that came from tracking, not email
 GMAIL = None             # set in main() if Gmail is connected
 OUTLOOK = None           # set in main() if Outlook is connected
 SOURCES = []             # mail sources, set in main()
@@ -123,6 +124,10 @@ def parcel_keyboard(p):
     if p["status"] != "delivered":
         rows[1].append({"text": "📬 Delivered", "callback_data": f"deliv:{p['id']}"})
     links = []
+    if p["location"] and p["status"] == "ready_for_pickup":
+        # Opens the pickup point in Google Maps, searched by its address.
+        links.append({"text": "🗺️ Map", "url": "https://www.google.com/maps/search/?api=1&query=" +
+                      urllib.parse.quote(p["location"])})
     # Track falls back to the courier's own tracking page when the emails had no link.
     track = p["track_url"] or parse.default_track_link(p["carrier"], p["tracking"])
     for label, url in (("🔗 Pickup", p["pickup_url"]), ("📱 QR", p["qr_url"]), ("🚚 Track", track)):
@@ -369,16 +374,17 @@ def announce(conn, was, p):
         return
     old_status = was["status"] if was else None
     if p["status"] == "ready_for_pickup" and p["last_reminded"] == 0:
-        send("📬 New pickup ready:\n\n" + fmt(p), keyboard=parcel_keyboard(p))
+        send("🚨🚨 READY TO COLLECT 🚨🚨\n📬 Your parcel is waiting for you\n\n" + fmt(p),
+             keyboard=parcel_keyboard(p))
         store.mark_reminded(conn, p["id"])
     elif was is None:
         if p["status"] not in (None, "ordered"):
-            send("🆕 New parcel:\n\n" + fmt(p), keyboard=parcel_keyboard(p))
+            send("🆕🆕 NEW PARCEL 🆕🆕\n\n" + fmt(p), keyboard=parcel_keyboard(p))
     elif p["status"] != old_status:
-        send(f"🔄 Update: {STATUS_LABEL.get(p['status'], p['status'])}\n\n" + fmt(p),
+        send(f"🔔🔔 LATEST UPDATE 🔔🔔\n🔄 Now: {STATUS_LABEL.get(p['status'], p['status'])}\n\n" + fmt(p),
              keyboard=parcel_keyboard(p))
     elif was["tracking"] is None and p["tracking"]:
-        send("🔢 Tracking number added:\n\n" + fmt(p), keyboard=parcel_keyboard(p))
+        send("🔢🔢 TRACKING NUMBER ADDED 🔢🔢\n\n" + fmt(p), keyboard=parcel_keyboard(p))
 
 
 def process_email(conn, m):
@@ -457,9 +463,11 @@ def apply_tracking(conn, p, info, prefix):
     for ev in info["events"]:
         store.add_event(conn, was["id"], f"{prefix}:{p['tracking']}:{ev['time']}", ev["time"],
                         ev["description"], ev["status"], p["tracking"])
-    new = store.save(conn, was["key"],
-                     {"carrier": info["carrier"],
-                      "status": store.advance_status(was["status"], info["status"])}, row=was)
+    fields = {"carrier": info["carrier"],
+              "status": store.advance_status(was["status"], info["status"])}
+    if info.get("location"):
+        fields["location"] = info["location"]  # the shop the courier says the parcel is held at
+    new = store.save(conn, was["key"], fields, row=was)
     announce(conn, was, new)
 
 
@@ -477,6 +485,17 @@ def check_tracking(conn, parcels):
             continue
         if info:
             apply_tracking(conn, p, info, "dhl")
+    for p in open_:
+        number = next((n for n in [p["tracking"], *store._alias_list(p["aliases"])] if n.startswith("H")), None)
+        if not number:
+            continue
+        try:
+            info = hermes_tracking.check(number)
+        except Exception as e:
+            print("Hermes check error:", number, e)
+            continue
+        if info:
+            apply_tracking(conn, p, info, "hermes")
     others = [p for p in open_ if p["carrier"] != "DHL"]
     if not others or not tracking.configured():
         return
