@@ -6,3 +6,4 @@ parcels.db
 *.log
 __pycache__/
 *.pyc
+parcels.db*
