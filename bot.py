@@ -22,7 +22,7 @@ import tracking
 from config import DATA_DIR
 
 REMIND_EVERY = 6 * 3600  # re-remind about a waiting parcel every 6 hours
-MAIL_EVERY = 2 * 3600       # check mail every 2 hours
+MAIL_EVERY = 15 * 60        # check mail every 15 minutes
 TRACK_EVERY = 6 * 3600   # check courier tracking every 6 hours
 TRACKING_PREFIXES = ("track17:", "dhl:", "hermes:")  # timeline entries that came from tracking, not email
 GMAIL = None             # set in main() if Gmail is connected
